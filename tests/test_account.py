@@ -33,6 +33,14 @@ class CartTransportTests(unittest.TestCase):
         self.assertEqual(json.loads(page.calls[0]["body"]), {"sku": FULL, "geo": {"geoAoID": "", "geoAoIDReg": ""}})
         self.assertEqual(json.loads(page.calls[1]["body"]), {"skus": [FULL], "geo": {"geoAoID": "", "geoAoIDReg": ""}})
 
+    def test_wish_requests_post_the_sku(self):
+        instance, page, _ = client_with(*[{"status": 200, "text": "{}"}] * 2)
+        instance.add_to_wishes("mp002xw0c362")
+        instance.remove_from_wishes("mp002xw0c362")
+        self.assertEqual(page.calls[0]["url"], client.API_URL + "wishes/add")
+        self.assertEqual(page.calls[1]["url"], client.API_URL + "wishes/delete")
+        self.assertEqual([json.loads(call["body"]) for call in page.calls], [{"sku": SKU}, {"sku": SKU}])
+
     def test_wish_error_code_raises(self):
         instance, _, _ = client_with({"status": 200, "text": '{"code": 5, "title": "Нет"}'})
         with self.assertRaisesRegex(LamodaError, "Нет"):
@@ -163,13 +171,14 @@ class AccountActionTests(unittest.TestCase):
 
     def test_zero_lines_are_listed_but_count_no_units(self):
         fake = FakeClient(cart=payload("cart_get_zero_line"))
-        self.assertEqual(account.status(fake), {"signed_in": False, "cart_items": 1})
-        self.assertEqual(account.get_cart(fake)["count"], 2)
-        self.assertEqual(account.remove_from_cart(fake, SKU),
-                         {"removed": [{"sku": SKU, "name": "Кроссовки", "size": "38"},
-                                      {"sku": SKU, "name": "Кроссовки", "size": "38"}],
-                          "cart_items": 0})
-        self.assertEqual(fake.calls[-1], ("remove_from_cart", [FULL]))
+        with mock.patch.object(browser, "login_window_open", return_value=False):
+            self.assertEqual(account.status(fake), {"signed_in": False, "cart_items": 1})
+            self.assertEqual(account.get_cart(fake)["count"], 2)
+            self.assertEqual(account.remove_from_cart(fake, SKU),
+                             {"removed": [{"sku": SKU, "name": "Кроссовки", "size": "38"},
+                                          {"sku": SKU, "name": "Кроссовки", "size": "38"}],
+                              "cart_items": 0})
+            self.assertEqual(fake.calls[-1], ("remove_from_cart", [FULL]))
 
     def test_favorites_checks_the_product_first(self):
         fake = FakeClient()

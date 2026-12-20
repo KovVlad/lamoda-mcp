@@ -90,6 +90,12 @@ class CookieStoreTests(unittest.TestCase):
         store.write_bytes(b"not a database")
         self.assertEqual(browser.cookie_digests(), {})
 
+    def test_a_sidecar_vanishing_mid_read_answers_nothing(self):
+        store = cookie_store(self.profile)
+        add_cookie(store, "www.lamoda.ru", "authType", "token")
+        store.with_name(store.name + "-wal").mkdir()  # not a file: the copy raises, as a sidecar removed mid-read does
+        self.assertEqual(browser.cookie_digests(), {})
+
     def test_keep_session_cookies_promotes_only_named_lamoda_rows(self):
         store = cookie_store(self.profile)
         add_cookie(store, "www.lamoda.ru", "authType", "t1")

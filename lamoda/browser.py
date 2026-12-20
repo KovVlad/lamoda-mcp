@@ -86,26 +86,27 @@ def cookie_store() -> Path:
 
 
 def cookie_digests() -> dict[str, str]:
-    """Name -> sha256 of encrypted_value for lamoda.ru rows, read from a temp copy so a running browser is never touched."""
+    """Name -> sha256 of encrypted_value for lamoda.ru rows, read from a temp copy so a running browser is never touched.
+    A store that disappears mid-read answers {}."""
     store = cookie_store()
     if not store.exists():
         return {}
     with tempfile.TemporaryDirectory() as tmp:
         copy = Path(tmp) / store.name
-        shutil.copy2(store, copy)
-        for suffix in ("-journal", "-wal", "-shm"):
-            side = store.with_name(store.name + suffix)
-            if side.exists():
-                shutil.copy2(side, copy.with_name(copy.name + suffix))
         try:
+            shutil.copy2(store, copy)
+            for suffix in ("-journal", "-wal", "-shm"):
+                side = store.with_name(store.name + suffix)
+                if side.exists():
+                    shutil.copy2(side, copy.with_name(copy.name + suffix))
             connection = sqlite3.connect(copy)
             try:
                 rows = connection.execute(
                     "SELECT name, encrypted_value FROM cookies WHERE host_key LIKE '%lamoda.ru'").fetchall()
             finally:
                 connection.close()
-        except sqlite3.Error:
-            return {}
+        except (OSError, sqlite3.Error):
+            return {}  # the browser is rewriting the store: nothing to read this poll
     return {name: hashlib.sha256(value or b"").hexdigest() for name, value in rows}
 
 
