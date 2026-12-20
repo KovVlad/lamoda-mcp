@@ -90,6 +90,49 @@ class LamodaClient:
                 "sort": "date", "sort_direction": "desc", "with_related": False}
         return self.post("/product/reviews_v2", body)
 
+    def get_customer(self) -> dict | None:
+        """The signed-in customer, or None for a guest session (Lamoda answers code 20405)."""
+        try:
+            return self.get("/customer/get")
+        except LamodaError as error:
+            if "20405" not in str(error):
+                raise
+            return None
+
+    def get_cart(self) -> dict:
+        """The raw cart/get answer: the packages with their items."""
+        return self.get("/cart/get", {"show_loyalty_error": "false", "item_selection_enabled": "true"})
+
+    def add_to_cart(self, full_sku: str) -> dict:
+        """Puts one size line into the cart and returns the fresh cart."""
+        return self.post("/cart/add", {"sku": full_sku, "geo": self.geo})
+
+    def remove_from_cart(self, full_skus: list[str]) -> dict:
+        """Takes the given size lines out of the cart and returns the fresh cart."""
+        return self.post("/cart/remove", {"skus": full_skus, "geo": self.geo})
+
+    def get_wish_skus(self) -> list[str]:
+        """The SKUs currently in the wishlist."""
+        return [entry["sku"] for entry in self.get("/wishes/list")]
+
+    def get_wish_products(self) -> list[dict]:
+        """The wishlist's products, shaped like a search listing's products."""
+        return self.get("/wishes/products", {"limit": 60, "offset": 0})["products"]
+
+    def add_to_wishes(self, sku: str) -> None:
+        """Adds the product to the wishlist; a refused change still arrives as HTTP 200."""
+        self._wishes("/wishes/add", sku)
+
+    def remove_from_wishes(self, sku: str) -> None:
+        """Takes the product out of the wishlist."""
+        self._wishes("/wishes/delete", sku)
+
+    def _wishes(self, path: str, sku: str) -> None:
+        """Sends a wishes change; HTTP 200 can still carry an error code, which decides."""
+        answer = self.post(path, {"sku": _sku(sku)})
+        if isinstance(answer, dict) and answer.get("code"):
+            raise LamodaError(f"Lamoda API error {answer['code']}: {answer.get('message') or answer.get('title')}")
+
     def _request(self, method: str, url: str, body: str | None) -> Any:
         with self.session():
             response = self._page.evaluate(_FETCH, {"url": url, "method": method, "body": body})
@@ -104,13 +147,12 @@ def product_url(sku: str, seo_tail: str | None) -> str:
 
 def summarize_search_item(product: dict) -> dict:
     """The listing fields of one search entry's product; the wishlist task reuses this shaping."""
-    old_price = product.get("old_price")
     return {
         "sku": product["sku"],
         "name": _name(product["title"], product.get("model_title")),
         "brand": product["brand"]["title"],
         "price_rub": product["price"],
-        "old_price_rub": old_price if old_price and old_price > product["price"] else None,
+        "old_price_rub": old_price_of(product["price"], product.get("old_price")),
         "rating": product.get("average_rating"),
         "review_count": (product.get("counters") or {}).get("reviews"),
         "url": product_url(product["sku"], product.get("seo_tail")),
@@ -123,7 +165,7 @@ def old_price_of(price: int, old_price: int | None) -> int | None:
 
 
 def in_stock_sizes(card: dict) -> list[dict]:
-    """The card's size entries that can be bought, in size order."""
+    """The card's size entries that can be bought, in the card's order."""
     return [size for size in card["sizes"] if size["stock_quantity"] > 0]
 
 
@@ -146,6 +188,15 @@ def summarize_card(card: dict) -> dict:
         "sizes": [size["title"] for size in in_stock_sizes(card)],
         "url": product_url(card["sku"], card.get("seo_tail")),
     }
+
+
+def summarize_cart(cart: dict) -> list[dict]:
+    """The cart's size lines as the agent reads them; one entry per package item."""
+    return [{"sku": item["product"]["sku"], "full_sku": item["size"]["sku"],
+             "name": _name(item["product"]["title"], item["product"].get("model_title")),
+             "brand": item["product"]["brand"]["title"], "size": item["size"]["title"],
+             "quantity": item["quantity"], "price_rub": int(item["prices"]["final"])}
+            for package in cart["packages"] for item in package["items"]]
 
 
 def summarize_reviews(info: dict, page: dict, sku: str, limit: int) -> dict:

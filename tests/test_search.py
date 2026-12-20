@@ -1,10 +1,14 @@
 import unittest
 
+from lamoda import client
 from tests.helpers import fixture
 from tests.test_client import client_with
 
 
 class SearchTests(unittest.TestCase):
+    def test_product_url_without_a_seo_tail(self):
+        self.assertEqual(client.product_url("MP002XW0C362", None), "https://www.lamoda.ru/p/mp002xw0c362/")
+
     def test_one_page_and_item_fields(self):
         client, page, _ = client_with(fixture("search_page1"))
         items = client.search("кроссовки", limit=3)
