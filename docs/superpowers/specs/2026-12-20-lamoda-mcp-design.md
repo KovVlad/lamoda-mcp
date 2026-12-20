@@ -154,6 +154,9 @@ was lost at the next tool call.
 
 - `LamodaClient` opens one browser session per tool call; every request made inside
   `with client.session():` reuses the open tab.
+- **Calls are serialized.** The MCP server may run several tools on separate threads at
+  once; a client session is used by one thread at a time and any other call waits for it,
+  because a Playwright page belongs to one thread.
 - `get`/`post` run `fetch(url, {credentials: "include"})` in the tab and return `(status, text)`.
 - A 403 or a body containing "Запрос отклонен" raises
   `LamodaError` telling the agent to call `login`, pass the check in the window and close it.
