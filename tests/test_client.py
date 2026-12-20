@@ -98,23 +98,26 @@ class OneThreadAtATimeTests(unittest.TestCase):
     def test_two_threads_take_turns_on_the_tab(self):
         """The MCP server may run two tools at once: the second waits for the tab, it never shares it."""
         page = CountingPage()
+        opened = []
 
         def opener():
-            page.opened += 1
+            opened.append(1)
             return contextlib.nullcontext(page)
 
         client = LamodaClient(opener=opener)
+        answers = []
 
         def tool():
             with client.session():
-                client.get("/cart/get")
+                answers.append(client.get("/cart/get"))
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
             futures = [pool.submit(tool) for _ in range(2)]
             for future in futures:
                 future.result(timeout=10)
+        self.assertEqual(answers, [{}, {}])  # both calls came back
         self.assertEqual(page.peak_inside, 1)  # the two evaluate() calls never overlapped
-        self.assertEqual(page.opened, 2)  # each thread got its own session, one after the other
+        self.assertEqual(len(opened), 2)  # each thread got its own session, one after the other
 
 
 class CountingPage:
@@ -122,7 +125,6 @@ class CountingPage:
 
     def __init__(self):
         self._lock = threading.Lock()
-        self.opened = 0
         self.inside = 0
         self.peak_inside = 0
         self.context = SimpleNamespace(cookies=lambda urls=None: [])
