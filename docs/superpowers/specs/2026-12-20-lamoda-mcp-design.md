@@ -62,6 +62,8 @@ Lamoda sits behind ServicePipe, an anti-bot edge. Its rules drive the whole desi
 | Window closed on macOS | The browser keeps running without windows |
 | Signed in, then the browser exits | Signed out at the next start: the sign-in cookie `authType` is a session cookie, dropped at exit while its row stays in the cookie store |
 | Same, after the row is made persistent in the store | Signed in after every restart |
+| Window launched plainly (Keychain key) and tool sessions launched by Playwright (fixed test key) | Each browser drops the other's cookies as unreadable; the tool sessions are always guests |
+| Window launched with Playwright's two storage flags | One key; a tool session loads everything the window wrote and the API answers 200 |
 
 Consequences:
 
@@ -118,8 +120,15 @@ Wildberries' `antibot.state_dir`):
 
 Launched as a separate process by the `login` tool. It starts the bundled Chromium with
 `subprocess.Popen([chromium, "--user-data-dir=<profile>", "--no-first-run",
-"--no-default-browser-check", "https://www.lamoda.ru/"])` — no debugging port or pipe, no Playwright.
-It writes the marker file and removes it when it is done.
+"--no-default-browser-check", "--use-mock-keychain", "--password-store=basic",
+"https://www.lamoda.ru/"])` — no debugging port or pipe, no Playwright. It writes the marker file
+and removes it when it is done.
+
+The two storage flags are the ones Playwright gives the tool sessions. Chromium encrypts the
+profile's cookies with a key that depends on them: without them the window used the macOS Keychain
+key while the tool sessions used the fixed test key, so neither could read the other's cookies and
+the sign-in never reached a tool call. With the flags both use one key. The consequence to accept:
+the profile's cookies are protected by its folder permissions (`0700`), not by the Keychain.
 
 On a new profile Lamoda shows its captcha in this window; the user solves it and may sign in. On a
 trusted profile the site simply opens.
