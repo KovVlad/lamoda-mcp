@@ -157,8 +157,9 @@ class AccountActionTests(unittest.TestCase):
 
     def test_status(self):
         fake = FakeClient(cart=payload("cart_get_one_item"))
-        self.assertEqual(account.status(fake), {"signed_in": False, "cart_items": 1})
-        fake.get_customer = lambda: {"id": 1}
-        self.assertTrue(account.status(fake)["signed_in"])
+        with mock.patch.object(browser, "login_window_open", return_value=False):
+            self.assertEqual(account.status(fake), {"signed_in": False, "cart_items": 1})
+            fake.get_customer = lambda: {"id": 1}
+            self.assertTrue(account.status(fake)["signed_in"])
         with mock.patch.object(browser, "login_window_open", return_value=True):
             self.assertEqual(account.status(fake), {"signed_in": False, "sign_in_window_open": True})
