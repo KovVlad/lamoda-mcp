@@ -76,6 +76,20 @@ class LamodaClient:
                 break
         return items[:limit]
 
+    def get_card(self, sku: str) -> dict:
+        """The raw product/get answer: price, sizes with stock, description, rating."""
+        return self.get("/product/get", {"sku": _sku(sku), "size_id": 0, "is_hybrid_supported": "true"})
+
+    def get_reviews_info(self, sku: str) -> dict:
+        """The raw reviews_info answer: average fittings and the review/photo/question totals."""
+        return self.get("/product/reviews_info", {"sku": _sku(sku), "with_related": "true"})
+
+    def get_reviews(self, sku: str, limit: int) -> dict:
+        """The raw reviews_v2 answer: up to `limit` newest reviews."""
+        body = {"sku": _sku(sku), "limit": limit, "offset": 0, "only_with_photos": False,
+                "sort": "date", "sort_direction": "desc", "with_related": False}
+        return self.post("/product/reviews_v2", body)
+
     def _request(self, method: str, url: str, body: str | None) -> Any:
         with self.session():
             response = self._page.evaluate(_FETCH, {"url": url, "method": method, "body": body})
@@ -90,13 +104,10 @@ def product_url(sku: str, seo_tail: str | None) -> str:
 
 def summarize_search_item(product: dict) -> dict:
     """The listing fields of one search entry's product; the wishlist task reuses this shaping."""
-    name = product["title"]
-    if product.get("model_title"):
-        name += f" {product['model_title']}"
     old_price = product.get("old_price")
     return {
         "sku": product["sku"],
-        "name": name,
+        "name": _name(product["title"], product.get("model_title")),
         "brand": product["brand"]["title"],
         "price_rub": product["price"],
         "old_price_rub": old_price if old_price and old_price > product["price"] else None,
@@ -104,6 +115,77 @@ def summarize_search_item(product: dict) -> dict:
         "review_count": (product.get("counters") or {}).get("reviews"),
         "url": product_url(product["sku"], product.get("seo_tail")),
     }
+
+
+def old_price_of(price: int, old_price: int | None) -> int | None:
+    """The crossed-out price, but only when it is a real discount."""
+    return old_price if old_price and old_price > price else None
+
+
+def in_stock_sizes(card: dict) -> list[dict]:
+    """The card's size entries that can be bought, in size order."""
+    return [size for size in card["sizes"] if size["stock_quantity"] > 0]
+
+
+def summarize_card(card: dict) -> dict:
+    """The agent-facing product card; `sizes` lists the titles that `add_to_cart` needs."""
+    price = card["price"]
+    old_price = old_price_of(price, card.get("old_price"))
+    return {
+        "sku": card["sku"],
+        "name": _name(card["title"], card.get("model_title")),
+        "brand": card["brand"]["title"],
+        "category": card["best_category"]["title"],
+        "description": card["description"],
+        "price_rub": price,
+        "old_price_rub": old_price,
+        "discount_percent": None if old_price is None else round((old_price - price) / old_price * 100),
+        "rating": card.get("average_rating"),
+        "review_count": (card.get("counters") or {}).get("reviews"),
+        "in_stock": card["is_in_stock"],
+        "sizes": [size["title"] for size in in_stock_sizes(card)],
+        "url": product_url(card["sku"], card.get("seo_tail")),
+    }
+
+
+def summarize_reviews(info: dict, page: dict, sku: str, limit: int) -> dict:
+    """Review totals plus how the shoe fits, with up to `limit` sample reviews."""
+    fittings = info["average_fittings"]
+    fit = {key: fitting["title"] for key in ("matches_photo", "shoe", "size")
+           if (fitting := fittings.get(key)) and fitting.get("title")}
+    temperature = fittings.get("temperature")
+    if temperature:
+        fit["temperature"] = f"{temperature['min']['title']}…{temperature['max']['title']}"
+    return {
+        "sku": sku,
+        "rating": info["average_rating"],
+        "review_count": info["total_review_count"],
+        "photo_count": info["total_photos_count"],
+        "question_count": info["total_questions_count"],
+        "fit": fit,
+        "sample_reviews": [_sample_review(review) for review in page["reviews"][:limit]],
+    }
+
+
+def _sample_review(review: dict) -> dict:
+    """One review as the agent reads it: stars, day, who, which size, the text."""
+    return {
+        "rating": review["rating"],
+        "date": review["created_time"][:10],
+        "author": ((review.get("snippet") or {}).get("header") or {}).get("author") or review.get("username"),
+        "size": (review.get("purchases") or {}).get("size"),
+        "text": review["text"],
+    }
+
+
+def _name(title: str, model_title: str | None) -> str:
+    """The display name: the product type followed by the model."""
+    return f"{title} {model_title}" if model_title else title
+
+
+def _sku(sku: str) -> str:
+    """The SKU as the API wants it: stripped and upper-cased."""
+    return sku.strip().upper()
 
 
 def _url(path: str, params: dict | None = None) -> str:
