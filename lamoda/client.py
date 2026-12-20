@@ -17,6 +17,7 @@ from . import browser
 from .errors import LamodaError
 
 API_URL = "https://www.lamoda.ru/api/v1/"
+MAX_SEARCH_PAGES = 3
 
 # Runs in the origin tab: one fetch per call; answers {"status", "text"}.
 _FETCH = """async request => {
@@ -60,10 +61,49 @@ class LamodaClient:
     def post(self, path: str, body: dict | None = None) -> Any:
         return self._request("POST", _url(path), json.dumps(body) if body is not None else None)
 
+    def search(self, query: str, limit: int = 10) -> list[dict]:
+        """Up to `limit` products from the catalogsearch listing, reading at most MAX_SEARCH_PAGES pages."""
+        if limit <= 0:
+            return []
+        items: list[dict] = []
+        for page_number in range(1, MAX_SEARCH_PAGES + 1):
+            payload = self.get("https://www.lamoda.ru/catalogsearch/result/",
+                               {"q": query, "submit": "y", "page": page_number, "json": 1})["payload"]
+            # Listings interleave ads (e.g. ads_row_banner) with real products.
+            entries = [entry["product"] for entry in payload.get("products") or [] if entry["type"] == "product"]
+            items += [summarize_search_item(product) for product in entries[:payload["pagination"]["limit"]]]
+            if len(items) >= limit or page_number >= payload["pagination"]["pages"]:
+                break
+        return items[:limit]
+
     def _request(self, method: str, url: str, body: str | None) -> Any:
         with self.session():
             response = self._page.evaluate(_FETCH, {"url": url, "method": method, "body": body})
         return _parse(response)
+
+
+def product_url(sku: str, seo_tail: str | None) -> str:
+    """The product's catalog page; the SEO tail is a readable slug and is omitted when missing."""
+    tail = f"{seo_tail}/" if seo_tail else ""
+    return f"https://www.lamoda.ru/p/{sku.lower()}/{tail}"
+
+
+def summarize_search_item(product: dict) -> dict:
+    """The listing fields of one search entry's product; the wishlist task reuses this shaping."""
+    name = product["title"]
+    if product.get("model_title"):
+        name += f" {product['model_title']}"
+    old_price = product.get("old_price")
+    return {
+        "sku": product["sku"],
+        "name": name,
+        "brand": product["brand"]["title"],
+        "price_rub": product["price"],
+        "old_price_rub": old_price if old_price and old_price > product["price"] else None,
+        "rating": product.get("average_rating"),
+        "review_count": (product.get("counters") or {}).get("reviews"),
+        "url": product_url(product["sku"], product.get("seo_tail")),
+    }
 
 
 def _url(path: str, params: dict | None = None) -> str:

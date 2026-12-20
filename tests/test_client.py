@@ -11,7 +11,9 @@ class FakePage:
     """Stands in for the origin tab: each evaluate() takes the next recorded answer."""
 
     def __init__(self, answers):
-        self.answers, self.calls = list(answers), []
+        # Recorded fixtures wrap the body as {"status", "body"}; the transport reads {"status", "text"}.
+        self.answers = [a if "text" in a else {"status": a["status"], "text": a["body"]} for a in answers]
+        self.calls = []
         self.context = SimpleNamespace(cookies=lambda urls=None: [])
 
     def evaluate(self, script, arg):
