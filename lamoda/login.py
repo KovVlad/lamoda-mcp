@@ -6,6 +6,9 @@ from . import browser
 
 POLL_SECONDS = 2
 GRACE_SECONDS = 90
+RELAY_SECONDS = 3  # within this time a launch on a profile another browser holds hands it over and exits
+RELAY_PAUSE_SECONDS = 2
+MAX_LAUNCHES = 3
 
 
 def _stop(proc: subprocess.Popen) -> None:
@@ -42,6 +45,32 @@ def _watch(proc: subprocess.Popen, before: dict, wait_seconds: int) -> dict:
         time.sleep(POLL_SECONDS)
 
 
+def _launch() -> tuple[dict, subprocess.Popen]:
+    """Starts the window browser and returns the cookie digests to watch against. A launch on a
+    profile another browser already holds hands the profile over and exits at once — that is not
+    the user closing the window, so such a launch is repeated, up to MAX_LAUNCHES starts in all."""
+    for _ in range(MAX_LAUNCHES):
+        before = browser.cookie_digests()
+        # No debugging port or pipe: nothing can attach to the page while the user passes the check.
+        # The two storage flags are what Playwright gives the tool sessions: they pick the key both
+        # browsers encrypt the profile's cookies with — without them neither could read the other's cookies.
+        proc = subprocess.Popen([browser.chromium_path(), f"--user-data-dir={browser.PROFILE_DIR}",
+                                 "--no-first-run", "--no-default-browser-check",
+                                 "--use-mock-keychain", "--password-store=basic", browser.HOME_URL])
+        if _stayed(proc):
+            return before, proc
+        time.sleep(RELAY_PAUSE_SECONDS)  # let the browser holding the profile settle before the next start
+    return before, proc
+
+
+def _stayed(proc: subprocess.Popen) -> bool:
+    """True unless the process exits within RELAY_SECONDS of the start, which is a profile hand-off, not a closed window."""
+    deadline = time.monotonic() + RELAY_SECONDS
+    while proc.poll() is None and time.monotonic() < deadline:
+        time.sleep(0.2)
+    return proc.poll() is None
+
+
 def open_window(wait_seconds: int = 600) -> dict:
     """Watches the profile's cookie store while the user passes Lamoda's check or signs in, then closes the browser and keeps the sign-in."""
     if not browser.PROFILE_DIR.exists():
@@ -50,13 +79,7 @@ def open_window(wait_seconds: int = 600) -> dict:
     browser.LOGIN_WINDOW.parent.mkdir(parents=True, exist_ok=True)
     browser.LOGIN_WINDOW.write_text(str(time.time()), encoding="utf-8")
     try:
-        before = browser.cookie_digests()
-        # No debugging port or pipe: nothing can attach to the page while the user passes the check.
-        # The two storage flags are what Playwright gives the tool sessions: they pick the key both
-        # browsers encrypt the profile's cookies with — without them neither could read the other's cookies.
-        proc = subprocess.Popen([browser.chromium_path(), f"--user-data-dir={browser.PROFILE_DIR}",
-                                 "--no-first-run", "--no-default-browser-check",
-                                 "--use-mock-keychain", "--password-store=basic", browser.HOME_URL])
+        before, proc = _launch()
         try:
             result = _watch(proc, before, wait_seconds)
         finally:
