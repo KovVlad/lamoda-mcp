@@ -17,7 +17,7 @@ pass Lamoda's captcha and sign in; automation never touches that window.
 
 ## Global Constraints
 
-- Project root: `/Users/shi_c/Documents/Claude Projects/lamoda-mcp`. Virtual environment in `venv/`
+- Project root: the repository this plan lives in. Virtual environment in `venv/`
   (Python 3.15). `requirements.txt`: `mcp>=1.2.0,<2` and `playwright==1.66.0`.
 - Only Playwright's bundled Chromium is used (`channel="chromium"`). Never Google Chrome.
 - Tool sessions are `launch_persistent_context(PROFILE_DIR, channel="chromium", headless=True)`
@@ -41,8 +41,8 @@ pass Lamoda's captcha and sign in; automation never touches that window.
 - Error classes: `LamodaError(RuntimeError)`, `AccountError(RuntimeError)`.
 - Blocked-message copy: `Lamoda's security check is needed: call login, pass the check in the window
   that opens, then close the window`.
-- Code, comments and README in English, in the style of
-  `/Users/shi_c/Documents/Claude Projects/wildberries-mcp/wildberries-mcp/` (compact code, short
+- Code, comments and README in English, in the style of the Wildberries MCP server this
+  project is modelled on (compact code, short
   docstrings written for the agent, comments only where the reason is not obvious).
 - Tests: `venv/bin/python -m unittest discover -s tests -v`, all green after every task.
 - Commits: the folder is not a git repository yet. The user decides at hand-off whether to run
