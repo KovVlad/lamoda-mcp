@@ -62,7 +62,7 @@ class RequestTests(unittest.TestCase):
 
     def test_api_error_carries_code_and_message(self):
         missing = fixture("product_get_missing")
-        client, _, _ = client_with(missing)
+        client, _, _ = client_with({"status": missing["status"], "text": missing["body"]})
         with self.assertRaisesRegex(LamodaError, "14402.*Product not found"):
             client.get("/product/get", {"sku": "MP002XW0ZZZZ"})
 

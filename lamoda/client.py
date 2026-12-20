@@ -82,9 +82,8 @@ def _geo_of(page: Page) -> dict:
 
 def _parse(response: dict) -> Any:
     """Turns a fetch answer into JSON, or raises: blocked, API error, or not JSON."""
-    # fetch() hands the payload over as "text"; recorded fixtures keep it under "body".
     status = response["status"]
-    text = response.get("text", response.get("body", ""))
+    text = response["text"]
     if status == 403 or "Запрос отклонен" in text or "servicepipe.tech/loaders" in text:
         raise LamodaError(browser.BLOCKED_MESSAGE)
     if status != 200:
