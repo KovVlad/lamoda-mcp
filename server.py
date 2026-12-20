@@ -78,8 +78,10 @@ def compare_products(skus: list[str]) -> list[dict]:
 def login() -> dict:
     """Open a Lamoda window on the user's computer and return at once: on a new
     profile Lamoda asks there for a security check (rotating a picture) that only
-    a human can pass, and the user may sign in as well. Ask the user to pass the
-    check and close the window, then call get_account_status.
+    a human can pass, and the user may sign in as well. The window closes by
+    itself once the user signs in (shortly after a passed check alone, and after
+    ten minutes at the latest); on a Mac, closing the window does not quit the
+    browser. Then call get_account_status.
 
     Every other tool needs the check passed first, and again whenever a tool
     reports "Lamoda's security check is needed". Orders are never placed.

@@ -23,7 +23,9 @@ An [MCP](https://modelcontextprotocol.io) server that turns Lamoda (the leading 
 
 Lamoda guards its site with a security check — rotate the picture until it is horizontal — that only a human can pass. It is shown in the window the `login` tool opens: a browser window on the computer running the server, one check per browser profile, on a trusted profile the site simply opens. The user may sign in to Lamoda in the same window while they are there; the session is then kept in a browser profile under the user's application-data folder (`lamoda-mcp/browser-profile`). Nothing is typed into the server, and orders are never placed.
 
-Every tool opens the headless browser on that profile and answers from a JSON call, so each takes a second or so. When any tool reports *"Lamoda's security check is needed"* — after an IP or browser change, or when trust simply lapses — call `login` again, have the user pass the check and close the window.
+The window process has no debugging port or pipe, and it learns what happens only by reading the profile's cookie store on disk — nothing is decrypted and no cookie leaves the profile. It closes the browser by itself: three seconds after the user signs in, about a minute and a half after a passed check without signing in, or after ten minutes; on a Mac, closing the window alone does not quit the browser. When it closes, it makes Lamoda's sign-in cookie persistent for 30 days, so the account session survives browser restarts.
+
+Every other tool opens the headless browser on that profile and answers from a JSON call, so each takes a second or so. Call `login` again when a tool reports *"Lamoda's security check is needed"* (after an IP or browser change, or when trust simply lapses), or when `get_account_status` says you are signed out.
 
 ## How it works (the interesting part)
 
@@ -31,7 +33,7 @@ Lamoda sits behind ServicePipe, an anti-bot system, and it rejects everything a 
 
 - **Trust lives in a browser profile, not in cookies you can copy.** Passing the check once stores it in the profile, and Lamoda binds it to the browser's network fingerprint — exporting the cookies and going back to plain HTTP is still rejected. That is why the project keeps a profile at all, and why it is one captcha per profile.
 - **Every request is a JSON call made with `fetch()` from a script-free same-origin tab.** The headless browser opens on `https://www.lamoda.ru/favicon.ico` — a same-origin URL that is not an HTML page, so the site's scripts never run there — and each tool call is one `fetch(url, {credentials: "include"})` from that tab: the right origin, the profile's cookies riding along, the anti-bot script never running. Search uses the JSON form of the listing (`…&json=1`, the same call the site's own "show more" button makes), so there is no markup to parse.
-- **The window process has no debugging flags.** `login` starts a plain Chromium process — no debugging port, no pipe — because automation contact during the check gets the session rejected even though the captcha itself was accepted (verified during development: polling the window's page is enough).
+- **The window process has no debugging flags.** `login` runs `python -m lamoda.login`, which starts a plain Chromium process — no debugging port, no pipe — because automation contact during the check gets the session rejected even though the captcha itself was accepted (verified during development: polling the window's page is enough). The window process instead watches the profile's cookie store passively, reading a copy of its SQLite file from disk, and once the browser is closed it makes the sign-in cookie persistent with a direct update of the same store — otherwise Chromium would drop the session cookie on exit.
 
 ## Setup
 
@@ -75,7 +77,7 @@ Then ask the agent things like *"Find grey women's trail sneakers under 5000₽ 
   "name": "Кроссовки Flink",
   "brand": "Northland",
   "category": "Кроссовки",
-  "description": "Кроссовки выполнены из искусственной кожи и сетчатого текстиля. Модель с усиленным мысом. Детали: …",
+  "description": "Кроссовки выполнены из искусственной кожи и сетчатого текстиля. Модель с усиленным мысом. Детали: … (truncated here)",
   "price_rub": 7776,
   "old_price_rub": null,
   "discount_percent": null,
