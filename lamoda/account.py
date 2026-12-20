@@ -9,27 +9,28 @@ from .errors import AccountError
 
 
 def status(client) -> dict:
-    """The sign-in state and the cart size; an open sign-in window short-circuits both."""
+    """The sign-in state and the cart's item count in units, as the site's badge shows it;
+    an open sign-in window short-circuits both."""
     if browser.login_window_open():
         return {"signed_in": False, "sign_in_window_open": True}
     with client.session():
         return {"signed_in": client.get_customer() is not None,
-                "cart_items": len(summarize_cart(client.get_cart()))}
+                "cart_items": client.get_cart()["total_quantity"]}
 
 
 def add_to_cart(client, sku: str, size: str | None = None) -> dict:
-    """Puts the wanted size of the product into the cart and reports the new cart size."""
+    """Puts the wanted size of the product into the cart and reports the new cart size in units."""
     with client.session():
         card = client.get_card(sku)
         summary = summarize_card(card)
         label = pick_size(card, size)
         cart = client.add_to_cart(full_sku(card, label))
         return {"sku": summary["sku"], "name": summary["name"], "size": label,
-                "cart_items": len(summarize_cart(cart))}
+                "cart_items": cart["total_quantity"]}
 
 
 def get_cart(client) -> dict:
-    """The cart as lines: how many there are and what they hold."""
+    """The cart as lines: `count` counts the lines, and a zero-quantity line is still listed."""
     with client.session():
         items = summarize_cart(client.get_cart())
     return {"count": len(items), "items": items}
@@ -43,9 +44,9 @@ def remove_from_cart(client, sku: str, size: str | None = None) -> dict:
                  and (size is None or same_size(item["size"], size))]
         if not items:
             raise AccountError("sku %r is not in the cart" % sku)
-        cart = client.remove_from_cart([item["full_sku"] for item in items])
+        cart = client.remove_from_cart(list(dict.fromkeys(item["full_sku"] for item in items)))
     return {"removed": [{key: item[key] for key in ("sku", "name", "size")} for item in items],
-            "cart_items": len(summarize_cart(cart))}
+            "cart_items": cart["total_quantity"]}
 
 
 def add_to_favorites(client, sku: str) -> dict:

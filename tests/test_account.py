@@ -38,6 +38,18 @@ class CartTransportTests(unittest.TestCase):
         with self.assertRaisesRegex(LamodaError, "Нет"):
             instance.add_to_wishes(SKU)
 
+    def test_rubles_parses_any_money_shape(self):
+        self.assertEqual([client.rubles(value) for value in ("7 776", "0.00", 1354, "1299.99")],
+                         [7776, 0, 1354, 1300])
+
+    def test_a_zero_quantity_line_is_listed_with_a_zero_price(self):
+        items = client.summarize_cart(payload("cart_get_zero_line"))
+        self.assertEqual(len(items), 2)
+        self.assertEqual(items[0], {"sku": SKU, "full_sku": FULL, "name": "Кроссовки",
+                                    "brand": "Northland", "size": "38", "quantity": 1, "price_rub": 7776})
+        self.assertEqual(items[1], {"sku": SKU, "full_sku": FULL, "name": "Кроссовки",
+                                    "brand": "Northland", "size": "38", "quantity": 0, "price_rub": 0})
+
 
 class FakeClient:
     """Stands in for the real client: recorded answers, and every call is noted."""
@@ -148,6 +160,16 @@ class AccountActionTests(unittest.TestCase):
         self.assertEqual(account.remove_from_favorites(fake, SKU),
                          {"sku": SKU, "in_wishlist": False, "wishlist_count": 0})
         self.assertNotIn(("remove_from_wishes", SKU), fake.calls)
+
+    def test_zero_lines_are_listed_but_count_no_units(self):
+        fake = FakeClient(cart=payload("cart_get_zero_line"))
+        self.assertEqual(account.status(fake), {"signed_in": False, "cart_items": 1})
+        self.assertEqual(account.get_cart(fake)["count"], 2)
+        self.assertEqual(account.remove_from_cart(fake, SKU),
+                         {"removed": [{"sku": SKU, "name": "Кроссовки", "size": "38"},
+                                      {"sku": SKU, "name": "Кроссовки", "size": "38"}],
+                          "cart_items": 0})
+        self.assertEqual(fake.calls[-1], ("remove_from_cart", [FULL]))
 
     def test_favorites_checks_the_product_first(self):
         fake = FakeClient()

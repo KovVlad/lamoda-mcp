@@ -164,6 +164,13 @@ def old_price_of(price: int, old_price: int | None) -> int | None:
     return old_price if old_price and old_price > price else None
 
 
+def rubles(value: int | str) -> int:
+    """A money value of any shape as whole rubles: strings carry spaces and kopecks."""
+    if isinstance(value, int):
+        return value
+    return round(float(value.replace("\xa0", "").replace(" ", "")))
+
+
 def in_stock_sizes(card: dict) -> list[dict]:
     """The card's size entries that can be bought, in the card's order."""
     return [size for size in card["sizes"] if size["stock_quantity"] > 0]
@@ -195,7 +202,7 @@ def summarize_cart(cart: dict) -> list[dict]:
     return [{"sku": item["product"]["sku"], "full_sku": item["size"]["sku"],
              "name": _name(item["product"]["title"], item["product"].get("model_title")),
              "brand": item["product"]["brand"]["title"], "size": item["size"]["title"],
-             "quantity": item["quantity"], "price_rub": int(item["prices"]["final"])}
+             "quantity": item["quantity"], "price_rub": rubles(item["prices"]["final"])}
             for package in cart["packages"] for item in package["items"]]
 
 
