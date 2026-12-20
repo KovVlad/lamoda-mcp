@@ -97,3 +97,5 @@ Then ask the agent things like *"Find grey women's trail sneakers under 5000₽ 
 - No star distribution in reviews — Lamoda's API does not publish one; `get_reviews` returns the totals, the fit summary and sample texts instead.
 - The delivery city is taken from the browser profile — whatever city is set there (the user can pick it in the Lamoda window) is what Lamoda's API uses.
 - The profile's cookies are encrypted with Chromium's fixed test key, as in any Playwright-driven browser, so the profile folder's permissions (`0700`) are what protect them.
+- `get_favorites` lists the products Lamoda's wishlist page shows — at most 60, available items only — while `wishlist_count` in the other wishlist tools counts every saved SKU, and the cart may carry its own price for a signed-in customer.
+- The server was tested on macOS only.
