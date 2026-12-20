@@ -52,8 +52,11 @@ def open_window(wait_seconds: int = 600) -> dict:
     try:
         before = browser.cookie_digests()
         # No debugging port or pipe: nothing can attach to the page while the user passes the check.
+        # The two storage flags are what Playwright gives the tool sessions: they pick the key both
+        # browsers encrypt the profile's cookies with — without them neither could read the other's cookies.
         proc = subprocess.Popen([browser.chromium_path(), f"--user-data-dir={browser.PROFILE_DIR}",
-                                 "--no-first-run", "--no-default-browser-check", browser.HOME_URL])
+                                 "--no-first-run", "--no-default-browser-check",
+                                 "--use-mock-keychain", "--password-store=basic", browser.HOME_URL])
         try:
             result = _watch(proc, before, wait_seconds)
         finally:

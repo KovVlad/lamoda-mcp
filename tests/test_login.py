@@ -1,4 +1,6 @@
 import concurrent.futures
+import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -12,11 +14,14 @@ from tests.helpers import add_cookie, chromium_now, cookie_rows, cookie_store
 
 
 def fake_browser(tmp: Path, store: Path, seconds: int, cookie: tuple[str, str, str] | None = None) -> Path:
-    """A stand-in for the browser: a Python script that plants a cookie row, then just sleeps."""
+    """A stand-in for the browser: a Python script that records its arguments, plants a cookie row, then just sleeps."""
     python = tmp / "python"  # a space-free link to sys.executable: a shebang cannot carry spaces
     if not python.exists():
         python.symlink_to(sys.executable)
-    lines = [f"#!{python}"]
+    lines = [f"#!{python}",
+             "import json, os, sys",
+             "if os.environ.get('ARGV_FILE'):",
+             "    open(os.environ['ARGV_FILE'], 'w').write(json.dumps(sys.argv[1:]))"]
     if cookie:
         lines += ["import sqlite3",
                   f"connection = sqlite3.connect({str(store)!r})",
@@ -68,6 +73,23 @@ class OpenWindowTests(unittest.TestCase):
     def test_user_quits_the_browser(self):
         result, _, _ = self.run_window(seconds=1, wait_seconds=30)
         self.assertEqual(result, {"closed_by_user": True, "signed_in": False})
+
+    def test_launch_arguments_match_the_tool_sessions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            argv_file, store = tmp / "argv.json", cookie_store(tmp / "profile")
+            script = fake_browser(tmp, store, 2)
+            with mock.patch.object(browser, "chromium_path", return_value=str(script)), \
+                    mock.patch.object(browser, "LOGIN_WINDOW", tmp / "login-window.pid"), \
+                    mock.patch.object(browser, "PROFILE_DIR", tmp / "profile"), \
+                    mock.patch.object(login, "POLL_SECONDS", 0.2), \
+                    mock.patch.dict(os.environ, {"ARGV_FILE": str(argv_file)}):
+                login.open_window(wait_seconds=30)
+            args = json.loads(argv_file.read_text(encoding="utf-8"))
+        self.assertEqual(args, [f"--user-data-dir={tmp / 'profile'}", "--no-first-run",
+                                "--no-default-browser-check", "--use-mock-keychain",
+                                "--password-store=basic", browser.HOME_URL])
+        self.assertFalse(any(arg.startswith("--remote-debugging") for arg in args))
 
     def test_sign_in_ends_the_window_and_is_kept(self):
         started = time.monotonic()
