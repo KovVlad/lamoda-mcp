@@ -142,7 +142,12 @@ class AccountActionTests(unittest.TestCase):
             "url": "https://www.lamoda.ru/p/mp002xw0c362/shoes-northland-krossovki/"}]})
         self.assertEqual(account.remove_from_favorites(fake, SKU),
                          {"sku": SKU, "in_wishlist": False, "wishlist_count": 0})
-        self.assertNotIn(("remove_from_wishes", SKU), FakeClient().calls)
+
+    def test_removing_a_product_that_is_not_a_favorite_makes_no_wishlist_request(self):
+        fake = FakeClient()
+        self.assertEqual(account.remove_from_favorites(fake, SKU),
+                         {"sku": SKU, "in_wishlist": False, "wishlist_count": 0})
+        self.assertNotIn(("remove_from_wishes", SKU), fake.calls)
 
     def test_favorites_checks_the_product_first(self):
         fake = FakeClient()
