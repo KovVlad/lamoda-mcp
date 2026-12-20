@@ -6,6 +6,7 @@ cookies. Catches: the anti-bot answers with a blocked page (HTTP 403, or 200 HTM
 the challenge loader), and API errors arrive as JSON objects with a numeric `code`.
 """
 import json
+import threading
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager
 from typing import Any
@@ -35,25 +36,29 @@ class LamodaClient:
         self._opener = opener or browser.session
         self.geo = {"geoAoID": "", "geoAoIDReg": ""}
         self._page: Page | None = None
-        self._depth = 0
+        self._depth = threading.local()  # session() nesting within one thread
+        self._lock = threading.Lock()  # the tab answers one thread at a time; the others wait here
 
     @contextmanager
     def session(self) -> Iterator["LamodaClient"]:
-        """The open tab: the first entry opens the browser and reads the geo cookies, nested entries reuse it."""
-        if self._depth:  # re-entrant: the tab is already open
-            self._depth += 1
+        """The open tab: the server may run tools on several threads at once, but a Playwright page
+        belongs to one thread, so one thread holds the tab and the rest wait; within that thread the
+        first entry opens the browser and reads the geo cookies, nested entries reuse it."""
+        depth = getattr(self._depth, "value", 0)
+        if depth:  # re-entrant in this thread: the tab is already open
+            self._depth.value = depth + 1
             try:
                 yield self
             finally:
-                self._depth -= 1
+                self._depth.value = depth
             return
-        with self._opener() as page:
-            self._page, self._depth = page, 1
+        with self._lock, self._opener() as page:
+            self._page, self._depth.value = page, 1
             try:
                 self.geo = _geo_of(page)
                 yield self
             finally:
-                self._depth, self._page = 0, None
+                self._depth.value, self._page = 0, None
 
     def get(self, path: str, params: dict | None = None) -> Any:
         return self._request("GET", _url(path, params), None)
