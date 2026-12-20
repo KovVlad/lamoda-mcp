@@ -59,6 +59,9 @@ Lamoda sits behind ServicePipe, an anti-bot edge. Its rules drive the whole desi
 | Headless persistent context with a Chrome User-Agent, API calls only | 200 (`address/ipsearch` on the trusted profile, then `product/get` and `product/reviews_info` on a copy of it, three runs); a later 403 does not revoke the trust |
 | HTML page requested from the script-free tab | Full page at first; about an hour after the captcha it came back as a JS-challenge page again, while JSON endpoints kept answering |
 | `POST /api/v1/wishes/add` with a SKU that does not exist | 200: the SKU is added to the wishlist |
+| Window closed on macOS | The browser keeps running without windows |
+| Signed in, then the browser exits | Signed out at the next start: the sign-in cookie `authType` is a session cookie, dropped at exit while its row stays in the cookie store |
+| Same, after the row is made persistent in the store | Signed in after every restart |
 
 Consequences:
 
@@ -116,11 +119,27 @@ Wildberries' `antibot.state_dir`):
 Launched as a separate process by the `login` tool. It starts the bundled Chromium with
 `subprocess.Popen([chromium, "--user-data-dir=<profile>", "--no-first-run",
 "--no-default-browser-check", "https://www.lamoda.ru/"])` — no debugging port or pipe, no Playwright.
-It writes the marker file, then waits until the user closes the window or ten minutes pass, then
-removes the marker and terminates the browser if it is still running.
+It writes the marker file and removes it when it is done.
 
 On a new profile Lamoda shows its captcha in this window; the user solves it and may sign in. On a
-trusted profile the site simply opens. The session stays in the profile when the window closes.
+trusted profile the site simply opens.
+
+The window process learns what happens only by reading the profile's cookie store on disk (a copy
+of the SQLite file; nothing is decrypted, nothing contacts the browser):
+
+- When the sign-in cookie `authType` appears or changes, it waits three seconds and closes the
+  browser: the user signed in.
+- When a trust cookie (`spsc` or `spjs`) changes, the user passed the captcha; it then waits up to
+  90 seconds for a sign-in and closes the browser after that.
+- Otherwise it closes the browser after ten minutes, or as soon as the user quits it.
+
+Then it turns Lamoda's sign-in cookie into a persistent one (30 days) with a direct `UPDATE` on the
+cookie store, so the sign-in survives browser restarts. Chromium drops session cookies when it
+exits, but their rows are still in the store right after the exit.
+
+Found in the live run: on macOS closing the window does not quit the browser, so "the user closes
+the window" cannot be the end condition by itself; and without the persistent cookie the sign-in
+was lost at the next tool call.
 
 ### Transport (`lamoda/client.py`)
 
